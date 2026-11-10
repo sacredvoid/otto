@@ -131,7 +131,7 @@ pub fn load_best(path: &Path, pref: &DevicePref, all: &[DeviceInfo]) -> Result<S
 }
 
 /// A failed transcription. `device_fault` means the compute device itself failed (backend
-/// error, out of memory, unknown native failure), not that this input was unusable.
+/// error, out of memory), not that this input was unusable.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpeechError {
     pub message: String,
@@ -139,9 +139,10 @@ pub struct SpeechError {
 }
 
 /// Only backend-class failures justify leaving the GPU; input problems (too short, too long,
-/// aborted, repetitive output) would fail on the CPU too.
+/// aborted, repetitive output) would fail on the CPU too. Unclassified errors (`Other`) fail
+/// just that command, so one odd error can't park speech on the CPU until restart.
 pub fn is_device_fault(kind: ErrorKind) -> bool {
-    matches!(kind, ErrorKind::Backend | ErrorKind::OutOfMemory | ErrorKind::Other)
+    matches!(kind, ErrorKind::Backend | ErrorKind::OutOfMemory)
 }
 
 /// Something that turns 16 kHz mono samples into text.
@@ -152,7 +153,13 @@ pub trait Transcriber {
 
 impl Transcriber for Stt {
     fn transcribe(&self, samples: &[f32]) -> Result<String, SpeechError> {
-        self.run(samples).map_err(|e| SpeechError { device_fault: is_device_fault(e.kind()), message: e.to_string() })
+        self.run(samples).map_err(|e| {
+            let device_fault = is_device_fault(e.kind());
+            if device_fault {
+                eprintln!("[otto] speech device fault ({:?}) on {}: {e}", e.kind(), self.device().name);
+            }
+            SpeechError { device_fault, message: e.to_string() }
+        })
     }
     fn on_gpu(&self) -> bool {
         self.device().kind != DeviceKind::Cpu
@@ -359,6 +366,7 @@ mod tests {
         assert!(!is_device_fault(ErrorKind::InputTooShort));
         assert!(!is_device_fault(ErrorKind::InputTooLong));
         assert!(!is_device_fault(ErrorKind::Aborted));
+        assert!(!is_device_fault(ErrorKind::Other));
     }
 
     struct Fake {

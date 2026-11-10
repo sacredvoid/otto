@@ -225,7 +225,7 @@ fn on_screens_changed(app: &AppHandle) {
                 Ok(()) => println!("[otto] speech warm-up after wake: {} ms", t.elapsed().as_millis()),
                 // The GPU didn't survive sleep: move to the CPU now, not on the next command.
                 Err(e) if device::is_device_fault(e.kind()) && stt.device().kind != stt::DeviceKind::Cpu => {
-                    let _ = reload_on_cpu(&app, &format!("warm-up after wake failed: {e}"), stt.path());
+                    let _ = reload_on_cpu(&app, &format!("warm-up after wake failed: {:?}: {e}", e.kind()), stt.path());
                 }
                 Err(e) => eprintln!("[otto] speech model warm-up after wake failed: {e}"),
             }
